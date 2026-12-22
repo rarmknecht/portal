@@ -60,6 +60,8 @@ async def get_config() -> JSONResponse:
         idx_r = raw.get("indexing", {})
         th_r = raw.get("thumbnails", {})
         lg_r = raw.get("logging", {})
+        wc_r = raw.get("web_client", {})
+        wc_d = cfg_mod.cfg_to_dict(cfg)["web_client"]
         return JSONResponse({
             "agent": {
                 "media_api_bind": agent_r.get("media_api_bind", cfg.agent.media_api_bind),
@@ -69,6 +71,7 @@ async def get_config() -> JSONResponse:
                 "api_token": agent_r.get("api_token", cfg.agent.api_token),
             },
             "libraries": libs_r.get("allowlist", cfg.libraries),
+            "web_client": {k: wc_r.get(k, v) for k, v in wc_d.items()},
             "indexing": {
                 "mode": idx_r.get("mode", cfg.indexing.mode),
                 "scan_on_startup": idx_r.get("scan_on_startup", cfg.indexing.scan_on_startup),
@@ -121,6 +124,21 @@ async def save_config(request: Request) -> JSONResponse:
     api_token = str((body.get("agent") or {}).get("api_token", "")).strip()
     if not api_token:
         raise HTTPException(status_code=400, detail="api_token is required")
+
+    # The settings page predates [web_client] and doesn't send it; keep what
+    # is on disk rather than letting a save silently switch it off.
+    if not isinstance(body.get("web_client"), dict):
+        current = cfg_mod.cfg_to_dict(cfg_mod.load(_CONFIG_PATH))["web_client"]
+        body["web_client"] = current
+    web_client_bind = str(body["web_client"].get("bind", "127.0.0.1"))
+    if not cfg_mod.is_loopback_bind(web_client_bind):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "web_client.bind must be a loopback address — it is reached "
+                f"through `tailscale serve`, never directly; got {web_client_bind!r}"
+            ),
+        )
 
     toml_content = _dict_to_toml(body)
     try:

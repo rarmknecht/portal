@@ -1,0 +1,124 @@
+:root {
+  --bg: #101114;
+  --surface: #1a1c21;
+  --surface-2: #24272e;
+  --text: #eceef2;
+  --muted: #9aa0ab;
+  --accent: #6ea8ff;
+  --danger: #ff7a7a;
+  --radius: 12px;
+  --top: env(safe-area-inset-top, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --left: env(safe-area-inset-left, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+[hidden] { display: none !important; }
+
+#bar {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 4px;
+  padding: calc(var(--top) + 6px) calc(var(--right) + 8px) 6px calc(var(--left) + 8px);
+  background: rgba(16, 17, 20, 0.88);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border-bottom: 1px solid #ffffff10;
+}
+#title { flex: 1; margin: 0 6px; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+.icon-btn:active { background: var(--surface-2); }
+
+#view { padding: 12px calc(var(--right) + 12px) calc(var(--bottom) + 24px) calc(var(--left) + 12px); }
+
+.notice { margin: 32px 12px; color: var(--muted); text-align: center; white-space: pre-wrap; }
+.notice.error { color: var(--danger); }
+.notice button { margin-top: 16px; }
+
+.section-label { margin: 18px 4px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+
+.row {
+  width: 100%; display: flex; align-items: center; gap: 12px;
+  padding: 14px 12px; margin-bottom: 6px;
+  background: var(--surface); border-radius: var(--radius); text-align: left;
+}
+.row:active { background: var(--surface-2); }
+.row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .chev { color: var(--muted); width: 18px; height: 18px; }
+.row.folder > svg:first-child { color: var(--accent); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.card { display: flex; flex-direction: column; text-align: left; min-width: 0; }
+.thumb {
+  position: relative; width: 100%; aspect-ratio: 16 / 10;
+  background: var(--surface) center / 40% no-repeat; border-radius: var(--radius); overflow: hidden;
+}
+.card.photo .thumb, .card.audio .thumb { aspect-ratio: 1; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb img.failed { visibility: hidden; }
+.badge {
+  position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: 6px;
+  background: #000a; font-size: 12px; color: #fff;
+}
+.badge:empty { display: none; }
+.card .name { margin-top: 6px; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.card .meta { font-size: 12px; color: var(--muted); }
+.card.unplayable { opacity: .45; }
+.card:active .thumb { outline: 2px solid var(--accent); }
+
+.pill { padding: 10px 16px; border-radius: 999px; background: var(--surface-2); }
+.pill:disabled { opacity: .35; }
+
+.sort-menu {
+  position: fixed; right: 10px; top: calc(var(--top) + 54px); z-index: 6;
+  background: var(--surface-2); border-radius: var(--radius); padding: 6px; min-width: 180px;
+  box-shadow: 0 8px 30px #0008;
+}
+.sort-menu button { display: block; width: 100%; padding: 12px; text-align: left; border-radius: 8px; }
+.sort-menu button[aria-checked="true"] { color: var(--accent); }
+
+/* Player overlay */
+#player {
+  position: fixed; inset: 0; z-index: 10; background: #000;
+  display: grid;
+  grid-template: "top" auto "stage" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+}
+.player-top { grid-area: top; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 6px 8px; }
+#player-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* The stage is a definite box and the video or photo is pinned to fill it
+   exactly, letterboxed by object-fit. Sized by its own aspect ratio instead
+   (width: 100%), a 4:3 video on a wide screen came out taller than the
+   stage, and overflow clipped its bottom, native controls included. */
+#player-stage { grid-area: stage; position: relative; overflow: hidden; touch-action: pan-y; display: grid; place-items: center; }
+#player-stage > video, #player-stage > img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; display: block; background: #000;
+}
+#player-stage .audio-wrap { width: min(92vw, 420px); max-height: 100%; text-align: center; }
+#player-stage .audio-wrap img { width: 100%; max-height: calc(100% - 80px); aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); background: var(--surface); margin-bottom: 20px; }
+#player-stage audio { width: 100%; }
+.player-nav { grid-area: nav; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; }
+#player-status { flex: 1; text-align: center; font-size: 13px; color: var(--muted); }
+
+/* Landscape: height is what's scarce, so Previous/Next share the title row. */
+@media (orientation: landscape) {
+  #player { grid-template: "top nav" auto "stage stage" minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .player-nav { padding: 6px 8px; }
+  .player-nav .pill { padding: 8px 14px; }
+  #player-status { flex: none; padding: 0 6px; }
+  #player-stage .audio-wrap { display: flex; align-items: center; gap: 20px; width: min(92vw, 720px); }
+  #player-stage .audio-wrap img { width: min(40vh, 280px); max-height: none; margin: 0; flex: none; }
+}
+#player-status.error { color: var(--danger); }

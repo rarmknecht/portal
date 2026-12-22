@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101114">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Portal">
+  <meta name="referrer" content="no-referrer">
+  <title>Portal</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header id="bar">
+    <button id="back" class="icon-btn" aria-label="Back" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <h1 id="title">Portal</h1>
+    <button id="sort" class="icon-btn" aria-label="Sort" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 12h8M4 17h5M18 5v14M15 16l3 3 3-3"/></svg>
+    </button>
+  </header>
+
+  <main id="view" aria-live="polite"></main>
+
+  <!-- Players sit over the browse view so closing one returns to the same scroll position. -->
+  <section id="player" hidden>
+    <div class="player-top">
+      <button id="player-close" class="icon-btn" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div id="player-title"></div>
+    </div>
+    <div id="player-stage"></div>
+    <div class="player-nav">
+      <button id="player-prev" class="pill">Previous</button>
+      <span id="player-status"></span>
+      <button id="player-next" class="pill">Next</button>
+    </div>
+  </section>
+
+  <template id="tpl-folder">
+    <button class="row folder">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span class="name"></span>
+      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+  </template>
+
+  <template id="tpl-card">
+    <button class="card">
+      <div class="thumb"><img alt="" loading="lazy" decoding="async"><span class="badge"></span></div>
+      <span class="name"></span>
+      <span class="meta"></span>
+    </button>
+  </template>
+</body>
+</html>

@@ -18,6 +18,8 @@ from portal.allowlist import allowlist_roots
 from portal.api import health, libraries, browse, metadata, thumbnail, stream, search
 from portal.ui import routes as ui_routes
 from portal.ui.security import LoopbackOnlyMiddleware
+from portal.webclient import routes as webclient_routes
+from portal.webclient.security import TailscaleIdentityMiddleware
 
 logging.basicConfig(
     level=logging.INFO,
@@ -128,9 +130,43 @@ def _build_ui_app() -> FastAPI:
     return app
 
 
+def _build_web_client_app() -> FastAPI:
+    """The browser client: its static files plus the read-only media API
+    routes, guarded by Tailscale identity instead of the API token (see
+    portal/webclient/security.py for why)."""
+    app = FastAPI(title="Portal Web Client", version="1.0", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(TailscaleIdentityMiddleware, get_config=lambda: services.config().web_client)
+    prefix = "/api/v1"
+    for module in (health, libraries, browse, metadata, thumbnail, stream):
+        app.include_router(module.router, prefix=prefix)
+    app.include_router(webclient_routes.router)
+    return app
+
+
+def _require_loopback_web_client(cfg: cfg_mod.Config) -> None:
+    """Same reasoning as _require_loopback_bind(): the identity check means
+    nothing unless tailscaled is the only thing that can connect."""
+    wc = cfg.web_client
+    if not wc.enabled:
+        return
+    if not cfg_mod.is_loopback_bind(wc.bind):
+        log.error(
+            "web_client.bind=%r is not a loopback address — the web client is "
+            "reached through `tailscale serve`; set web_client.bind to 127.0.0.1",
+            wc.bind,
+        )
+        sys.exit(2)
+    if not any(u.strip() for u in wc.allowed_users):
+        log.warning(
+            "web_client is enabled but web_client.allowed_users is empty — every "
+            "request will be refused. Add your Tailscale login (see `tailscale status`)."
+        )
+
+
 async def _run() -> None:
     cfg = cfg_mod.load()
     _require_loopback_bind(cfg.agent.web_ui_bind)
+    _require_loopback_web_client(cfg)
 
     config_path = cfg_mod.DEFAULT_CONFIG_PATH
     if _ensure_api_token(cfg, config_path):
@@ -202,8 +238,17 @@ async def _run() -> None:
         proxy_headers=False,
     )
 
-    media_server = uvicorn.Server(media_cfg)
-    ui_server = uvicorn.Server(ui_cfg)
+    servers = [uvicorn.Server(media_cfg), uvicorn.Server(ui_cfg)]
+    if cfg.web_client.enabled:
+        servers.append(uvicorn.Server(uvicorn.Config(
+            _build_web_client_app(),
+            host=cfg.web_client.bind,
+            port=cfg.web_client.port,
+            log_level="warning",
+            # Same as the UI: the loopback peer check must see the real
+            # socket peer, not a client-supplied X-Forwarded-For.
+            proxy_headers=False,
+        )))
 
     log.info(
         "Portal agent started — media API on %s:%d, web UI on %s:%d",
@@ -213,8 +258,14 @@ async def _run() -> None:
         cfg.agent.web_ui_port,
     )
 
+    if cfg.web_client.enabled:
+        log.info(
+            "Web client on %s:%d — expose it with: tailscale serve --bg %d",
+            cfg.web_client.bind, cfg.web_client.port, cfg.web_client.port,
+        )
+
     try:
-        await asyncio.gather(media_server.serve(), ui_server.serve())
+        await asyncio.gather(*(s.serve() for s in servers))
     finally:
         await discovery.deregister()
 

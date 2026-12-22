@@ -96,6 +96,29 @@ rotation   = "size"
 
 **Tip for Tailscale users:** set `media_api_bind` to your Tailscale interface IP (e.g. `100.x.x.x`) so the port is only reachable through the tailnet.
 
+### Browser client (iPhone and anything without portal-app)
+
+Portal can also serve a small web app for browsing and playing your libraries in Safari or any other browser. It runs only behind [`tailscale serve`](https://tailscale.com/kb/1312/serve), which gives it HTTPS with your tailnet's certificate and tells portal which Tailscale user is asking. That identity is the only credential, so there's no token to type into the phone.
+
+```toml
+[web_client]
+enabled       = true
+bind          = "127.0.0.1"              # must be loopback; tailscale serve proxies to it
+port          = 7844
+allowed_users = ["you@example.com"]      # Tailscale login names (see `tailscale status`)
+allowed_hosts = []                       # extra Host names, besides *.ts.net and loopback
+```
+
+Restart portal, then expose it once (`tailscale serve` remembers the setting):
+
+```bash
+sudo tailscale serve --bg 7844      # or run `sudo tailscale set --operator=$USER` once, then drop sudo
+```
+
+Open `https://<machine>.<tailnet>.ts.net/` on the phone and use **Share → Add to Home Screen** to get a full-screen app.
+
+Requests without a Tailscale identity are refused. That covers tagged devices and Funnel (public internet) traffic, so accidentally Funnel-ing the port exposes nothing. Requests from logins not in `allowed_users` are refused too, and an empty list refuses everyone. The client is read-only. What plays is up to the browser: Safari handles H.264/HEVC in MP4/MOV/M4V, but not MKV or AVI. Those are listed greyed out.
+
 ---
 
 ## Security

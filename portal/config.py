@@ -43,6 +43,29 @@ class AgentConfig:
 
 
 @dataclass
+class WebClientConfig:
+    """Browser client for phones that can't run portal-app (e.g. iPhone).
+
+    Served on its own loopback-only listener and meant to be reached only
+    through ``tailscale serve``, which terminates HTTPS with the tailnet's
+    certificate and stamps every request with the caller's Tailscale
+    identity. That identity, checked against ``allowed_users``, is the only
+    credential: a browser's <video> element can't send an Authorization
+    header, and the API token must never travel in a URL. See
+    portal/webclient/security.py.
+    """
+
+    enabled: bool = False
+    bind: str = "127.0.0.1"
+    port: int = 7844
+    # Tailscale login names (as shown by `tailscale status`, e.g.
+    # "you@github"). Empty refuses everyone — fail closed.
+    allowed_users: list[str] = field(default_factory=list)
+    # Extra Host header values to accept besides loopback and *.ts.net.
+    allowed_hosts: list[str] = field(default_factory=list)
+
+
+@dataclass
 class IndexingConfig:
     mode: str = "background"
     scan_on_startup: bool = True
@@ -66,6 +89,7 @@ class LoggingConfig:
 class Config:
     agent: AgentConfig = field(default_factory=AgentConfig)
     libraries: list[str] = field(default_factory=list)
+    web_client: WebClientConfig = field(default_factory=WebClientConfig)
     indexing: IndexingConfig = field(default_factory=IndexingConfig)
     thumbnails: ThumbnailsConfig = field(default_factory=ThumbnailsConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
@@ -215,6 +239,15 @@ def load(path: Path = _DEFAULT_CONFIG_PATH) -> Config:
     if libs := raw.get("libraries"):
         cfg.libraries = libs.get("allowlist", cfg.libraries)
 
+    if wc := raw.get("web_client"):
+        cfg.web_client = WebClientConfig(
+            enabled=bool(wc.get("enabled", cfg.web_client.enabled)),
+            bind=wc.get("bind", cfg.web_client.bind),
+            port=wc.get("port", cfg.web_client.port),
+            allowed_users=[str(u) for u in wc.get("allowed_users", cfg.web_client.allowed_users)],
+            allowed_hosts=[str(h) for h in wc.get("allowed_hosts", cfg.web_client.allowed_hosts)],
+        )
+
     if idx := raw.get("indexing"):
         cfg.indexing = IndexingConfig(
             mode=idx.get("mode", cfg.indexing.mode),
@@ -263,6 +296,13 @@ def cfg_to_dict(cfg: Config) -> dict:
             "api_token": cfg.agent.api_token,
         },
         "libraries": cfg.libraries,
+        "web_client": {
+            "enabled": cfg.web_client.enabled,
+            "bind": cfg.web_client.bind,
+            "port": cfg.web_client.port,
+            "allowed_users": cfg.web_client.allowed_users,
+            "allowed_hosts": cfg.web_client.allowed_hosts,
+        },
         "indexing": {
             "mode": cfg.indexing.mode,
             "scan_on_startup": cfg.indexing.scan_on_startup,
@@ -307,6 +347,19 @@ def _dict_to_toml(data: dict) -> str:
     libs = [p for p in data.get("libraries", []) if str(p).strip()]
     items = ", ".join(_toml_str(str(p)) for p in libs)
     lines += ["[libraries]", f"allowlist = [{items}]", ""]
+
+    wc = data.get("web_client") or {}
+    users = ", ".join(_toml_str(str(u)) for u in wc.get("allowed_users", []) if str(u).strip())
+    hosts = ", ".join(_toml_str(str(h)) for h in wc.get("allowed_hosts", []) if str(h).strip())
+    lines += [
+        "[web_client]",
+        f'enabled = {"true" if wc.get("enabled", False) else "false"}',
+        f'bind = {_toml_str(str(wc.get("bind", "127.0.0.1")))}',
+        f'port = {int(wc.get("port", 7844))}',
+        f"allowed_users = [{users}]",
+        f"allowed_hosts = [{hosts}]",
+        "",
+    ]
 
     idx = data.get("indexing", {})
     lines += [
