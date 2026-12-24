@@ -6,6 +6,8 @@ import asyncio
 import json
 import logging
 import os
+import threading
+import time
 from pathlib import Path
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
@@ -22,6 +24,7 @@ _SCAN_CONCURRENCY = 64   # max concurrent ffprobe OS subprocesses during startup
 _WATCHER_CONCURRENCY = 24  # max concurrent ffprobe OS subprocesses for live watchdog events
 _PROGRESS_INTERVAL = 30  # seconds between progress log lines during scan
 _FFPROBE_TIMEOUT = 10  # seconds
+_WATCH_SLOW_WARNING = 30  # seconds before warning that a root's watch setup is still running
 
 _progress: dict = {"active": False, "total": 0, "done": 0}
 
@@ -249,15 +252,56 @@ async def _process_events(queue: asyncio.Queue, db_path: Path, roots: list[Path]
                 await db.remove(db_path, path_str)
 
 
+def _watch_root(root: Path, db_path: Path, loop: asyncio.AbstractEventLoop, queue: asyncio.Queue) -> None:
+    """Set up the recursive watch for one root. Blocking — see start_watcher()."""
+    started = time.monotonic()
+    slow = threading.Timer(
+        _WATCH_SLOW_WARNING,
+        log.warning,
+        args=(
+            "Still setting up file watches for %s after %ds — the disk may be slow or busy; "
+            "the API is already serving and this root will be watched once setup finishes",
+            root,
+            _WATCH_SLOW_WARNING,
+        ),
+    )
+    slow.daemon = True
+    slow.start()
+    try:
+        observer = Observer()
+        observer.schedule(_PortalEventHandler(db_path, loop, queue), str(root), recursive=True)
+        observer.start()
+    except Exception as exc:
+        log.error("Could not watch %s for changes: %s", root, exc)
+        return
+    finally:
+        slow.cancel()
+    log.info("Watching %s for changes (setup took %.1fs)", root, time.monotonic() - started)
+
+
 async def start_watcher(roots: list[Path], db_path: Path) -> None:
+    """Start watching *roots* without blocking startup.
+
+    watchdog's inotify backend adds a recursive watch by walking the whole
+    tree inside Observer.start(), in the calling thread. On a large library
+    or a saturated/sleeping disk that walk can take minutes or block in the
+    kernel indefinitely, which used to stall startup before the API servers
+    were up. Each root now gets its own observer, set up on its own daemon
+    thread, so one slow disk delays only its own root's watching. Daemon
+    threads rather than asyncio.to_thread(): a thread stuck in uninterruptible
+    disk I/O can't be cancelled, and the default executor would hold up
+    interpreter shutdown waiting for it.
+    """
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()
 
-    observer = Observer()
-    for root in roots:
-        handler = _PortalEventHandler(db_path, loop, queue)
-        observer.schedule(handler, str(root), recursive=True)
-    observer.start()
-    log.info("Filesystem watcher started for %d roots", len(roots))
-
     asyncio.create_task(_process_events(queue, db_path, roots))
+
+    for root in roots:
+        threading.Thread(
+            target=_watch_root,
+            args=(root, db_path, loop, queue),
+            name=f"portal-watch:{root.name}",
+            daemon=True,
+        ).start()
+    log.info("Setting up file watches for %d roots in the background", len(roots))
