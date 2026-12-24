@@ -311,8 +311,10 @@ async function explainFailure(entry) {
 
 function show(index) {
   stopMedia();
+  resetZoom();
   current = index;
   const entry = queue[index];
+  stage.classList.toggle('photo', entry.type === 'photo');
   playerTitle.textContent = entry.name;
   prevBtn.disabled = index <= 0;
   nextBtn.disabled = index >= queue.length - 1;
@@ -418,17 +420,100 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'ArrowRight') nextBtn.click();
 });
 
-// Swipe left/right between photos.
-let touchX = null;
+// --- photo gestures: pinch to zoom, drag to pan, swipe between photos ---------
+
+const MAX_ZOOM = 8;
+let zoom = { scale: 1, x: 0, y: 0 }; // x, y: offset of the photo's centre, in px
+let gesture = null; // {type: 'pinch' | 'pan' | 'swipe', ...}
+
+function resetZoom() {
+  zoom = { scale: 1, x: 0, y: 0 };
+  gesture = null;
+}
+
+function photoEl() {
+  return queue[current]?.type === 'photo' ? stage.querySelector('img') : null;
+}
+
+function applyZoom(img, scale, x, y) {
+  scale = Math.min(MAX_ZOOM, Math.max(1, scale));
+  // Keep the photo's edges (not its letterbox bars) at or beyond the stage's.
+  const w = stage.clientWidth;
+  const h = stage.clientHeight;
+  const fit = img.naturalWidth ? Math.min(w / img.naturalWidth, h / img.naturalHeight) : 0;
+  const maxX = Math.max(0, ((fit ? img.naturalWidth * fit : w) * scale - w) / 2);
+  const maxY = Math.max(0, ((fit ? img.naturalHeight * fit : h) * scale - h) / 2);
+  zoom = {
+    scale,
+    x: Math.min(maxX, Math.max(-maxX, x)),
+    y: Math.min(maxY, Math.max(-maxY, y)),
+  };
+  img.style.transform = scale === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${scale})`;
+}
+
+// Distance between two fingers, and their midpoint relative to the stage centre.
+function pinchOf(touches) {
+  const [a, b] = touches;
+  const box = stage.getBoundingClientRect();
+  return {
+    dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+    x: (a.clientX + b.clientX) / 2 - box.left - box.width / 2,
+    y: (a.clientY + b.clientY) / 2 - box.top - box.height / 2,
+  };
+}
+
+function startPinchOrPan(touches) {
+  if (touches.length === 2) {
+    gesture = { type: 'pinch', from: pinchOf(touches), zoom };
+  } else if (touches.length === 1 && zoom.scale > 1) {
+    gesture = { type: 'pan', x: touches[0].clientX, y: touches[0].clientY, zoom };
+  } else {
+    gesture = null;
+  }
+}
+
 stage.addEventListener('touchstart', (ev) => {
-  touchX = queue[current]?.type === 'photo' && ev.touches.length === 1 ? ev.touches[0].clientX : null;
+  if (!photoEl()) { gesture = null; return; }
+  startPinchOrPan(ev.touches);
+  if (!gesture && ev.touches.length === 1) gesture = { type: 'swipe', x: ev.touches[0].clientX };
 }, { passive: true });
+
+stage.addEventListener('touchmove', (ev) => {
+  const img = photoEl();
+  if (!img || !gesture) return;
+  ev.preventDefault(); // or Safari zooms or scrolls the whole page
+  const start = gesture.zoom;
+  if (gesture.type === 'pinch' && ev.touches.length === 2) {
+    const now = pinchOf(ev.touches);
+    const scale = Math.min(MAX_ZOOM, Math.max(1, start.scale * now.dist / gesture.from.dist));
+    // The point of the photo first under the fingers stays under them.
+    const k = scale / start.scale;
+    applyZoom(img, scale, now.x - (gesture.from.x - start.x) * k, now.y - (gesture.from.y - start.y) * k);
+  } else if (gesture.type === 'pan') {
+    const t = ev.touches[0];
+    applyZoom(img, start.scale, start.x + t.clientX - gesture.x, start.y + t.clientY - gesture.y);
+  }
+}, { passive: false });
+
 stage.addEventListener('touchend', (ev) => {
-  if (touchX == null) return;
-  const dx = ev.changedTouches[0].clientX - touchX;
-  touchX = null;
-  if (Math.abs(dx) < 50) return;
-  (dx < 0 ? nextBtn : prevBtn).click();
+  if (gesture?.type === 'swipe') {
+    const dx = ev.changedTouches[0].clientX - gesture.x;
+    gesture = null;
+    if (Math.abs(dx) >= 50) (dx < 0 ? nextBtn : prevBtn).click();
+    return;
+  }
+  // Lifting one finger of a pinch carries on as a pan, never as a swipe.
+  if (gesture) startPinchOrPan(ev.touches);
+});
+stage.addEventListener('touchcancel', () => { gesture = null; });
+
+// Safari's own page pinch-zoom, which it reports as separate gesture events.
+stage.addEventListener('gesturestart', (ev) => { if (photoEl()) ev.preventDefault(); });
+
+// Rotating the phone changes the stage size, and with it the pan limits.
+window.addEventListener('resize', () => {
+  const img = photoEl();
+  if (img) applyZoom(img, zoom.scale, zoom.x, zoom.y);
 });
 
 render();

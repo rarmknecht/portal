@@ -102,6 +102,8 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
    (width: 100%), a 4:3 video on a wide screen came out taller than the
    stage, and overflow clipped its bottom, native controls included. */
 #player-stage { grid-area: stage; position: relative; overflow: hidden; touch-action: pan-y; display: grid; place-items: center; }
+/* Photos handle their own pinch, pan and swipe (app.js). */
+#player-stage.photo { touch-action: none; }
 #player-stage > video, #player-stage > img {
   position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: contain; display: block; background: #000;
