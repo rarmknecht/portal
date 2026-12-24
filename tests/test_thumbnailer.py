@@ -100,3 +100,25 @@ def test_cached_thumbnail_is_served_without_ffmpeg(tmp_path, monkeypatch):
 
     assert _get(video, tmp_path) == JPEG
     assert calls == []
+
+
+def test_photo_is_never_seeked(tmp_path, monkeypatch):
+    # A still has one frame, at 0: seeking to 5 s gave no thumbnail at all.
+    calls = _fake_ffmpeg(monkeypatch, [(JPEG, 0)])
+    photo = tmp_path / "pic.jpg"
+    photo.write_bytes(b"x")
+
+    assert _get(photo, tmp_path) == JPEG
+    assert len(calls) == 1
+    assert "-ss" not in calls[0]
+
+
+@pytest.mark.parametrize("rc", [0, 234])
+def test_short_video_falls_back_to_first_frame(tmp_path, monkeypatch, rc):
+    # ffmpeg writes nothing when the seek lands past the end.
+    calls = _fake_ffmpeg(monkeypatch, [(None, rc), (JPEG, 0)])
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"x")
+
+    assert _get(clip, tmp_path) == JPEG
+    assert "-ss" in calls[0] and "-ss" not in calls[1]

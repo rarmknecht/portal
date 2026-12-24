@@ -130,9 +130,15 @@ async def get_thumbnail(
                 ["ffmpeg", "-y", "-i", str(media_path), "-an", "-vcodec", "copy", "-frames:v", "1", str(cached)],
                 cached,
             )
-        if data is None:
+        # Videos: a frame 5 s in skips black intros, but a clip shorter than
+        # that has no frame there, so fall back to the first one. Photos (and
+        # cover art) have a single frame at 0: seeking past it yields nothing.
+        seeks = [["-ss", "00:00:05"], []] if media_type(media_path) == "video" else [[]]
+        for seek in seeks:
+            if data is not None:
+                break
             data = await _run_ffmpeg(
-                ["ffmpeg", "-y", "-ss", "00:00:05", "-i", str(media_path), "-frames:v", "1",
+                ["ffmpeg", "-y", *seek, "-i", str(media_path), "-frames:v", "1",
                  "-vf", f"scale={size}:-1", "-f", "image2", str(cached)],
                 cached,
             )
